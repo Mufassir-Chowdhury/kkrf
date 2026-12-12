@@ -10,7 +10,16 @@
 	export let year;
 
 	const dispatch = createEventDispatcher();
-	let files = [];
+	const classOptions = ['৪র্থ', '৫ম', '৬ষ্ঠ', '৭ম', '৮ম', '৯ম', '১০ম'];
+	const examOptions = [
+		{ value: 'first', label: 'First Exam' },
+		{ value: 'second', label: 'Second Exam' }
+	];
+
+	let selectedClass = '';
+	let selectedExam = '';
+	let file = null;
+	let fileInput;
 	let headers = [];
 	let selectedRollCol = '';
 	let selectedMarkCol = '';
@@ -19,8 +28,15 @@
 	let missingRolls = [];
 	let processing = false;
 
+	$: examLabel = examOptions.find((e) => e.value === selectedExam)?.label || '';
+	$: canPreview =
+		selectedClass && selectedExam && file && selectedRollCol && selectedMarkCol && !parsing;
+
 	function close() {
-		files = [];
+		selectedClass = '';
+		selectedExam = '';
+		file = null;
+		if (fileInput) fileInput.value = '';
 		headers = [];
 		selectedRollCol = '';
 		selectedMarkCol = '';
@@ -29,18 +45,33 @@
 		dispatch('close');
 	}
 
+	function guessColumn(candidates) {
+		const lower = headers.map((h) =>
+			String(h ?? '')
+				.trim()
+				.toLowerCase()
+		);
+		const idx = lower.findIndex((h) => candidates.includes(h));
+		return idx === -1 ? '' : headers[idx];
+	}
+
 	function handleFileChange(event) {
-		files = Array.from(event.target.files);
-		if (files.length > 0) {
-			readHeaders(files[0]);
+		file = event.target.files?.[0] || null;
+		headers = [];
+		selectedRollCol = '';
+		selectedMarkCol = '';
+		if (file) {
+			readHeaders(file);
 		}
 	}
 
-	async function readHeaders(file) {
+	async function readHeaders(f) {
 		try {
-			const rows = await readXlsxFile(file);
+			const rows = await readXlsxFile(f);
 			if (rows.length > 0) {
 				headers = rows[0];
+				selectedRollCol = guessColumn(['roll', 'roll no', 'roll number', 'রোল']);
+				selectedMarkCol = guessColumn(['mark', 'marks', 'number', 'নম্বর', 'প্রাপ্ত নম্বর']);
 			}
 		} catch (error) {
 			console.error('Error reading headers:', error);
@@ -49,6 +80,14 @@
 	}
 
 	async function handlePreview() {
+		if (!selectedClass || !selectedExam) {
+			alert('Please select the class and the exam.');
+			return;
+		}
+		if (!file) {
+			alert('Please select an Excel file.');
+			return;
+		}
 		if (!selectedRollCol || !selectedMarkCol) {
 			alert('Please select Roll and Mark columns.');
 			return;
@@ -58,79 +97,52 @@
 		previewData = [];
 		missingRolls = [];
 
+		const targetClass = selectedClass;
+		const targetField = selectedExam;
+
 		try {
-			for (const file of files) {
-				const filename = file.name.replace('.xlsx', '');
-				const [classPart, paperPart] = filename.split('_');
+			const rows = await readXlsxFile(file);
 
-				// Map filename to class and field
-				// 4_1 -> Class: '৪র্থ', Field: 'first'
-				// 4_2 -> Class: '৪র্থ', Field: 'second'
-				const classMap = {
-					'4': '৪র্থ',
-					'5': '৫ম',
-					'6': '৬ষ্ঠ',
-					'7': '৭ম',
-					'8': '৮ম',
-					'9': '৯ম',
-					'10': '১০ম'
-				};
-				const fieldMap = {
-					'1': 'first',
-					'2': 'second'
-				};
+			// Find indices
+			const rollIndex = headers.indexOf(selectedRollCol);
+			const markIndex = headers.indexOf(selectedMarkCol);
 
-				const targetClass = classMap[classPart];
-				const targetField = fieldMap[paperPart];
+			if (rollIndex === -1 || markIndex === -1) {
+				alert(`Columns mismatch in file ${file.name}`);
+				return;
+			}
 
-				if (!targetClass || !targetField) {
-					console.warn(`Skipping invalid filename: ${file.name}`);
-					continue;
-				}
+			// Skip header
+			for (let i = 1; i < rows.length; i++) {
+				const row = rows[i];
+				const roll = row[rollIndex]?.toString().trim();
+				const mark = row[markIndex];
 
-				const rows = await readXlsxFile(file);
+				if (!roll) continue;
 
-				// Find indices
-				const rollIndex = headers.indexOf(selectedRollCol);
-				const markIndex = headers.indexOf(selectedMarkCol);
+				// Find in registrations
+				const reg = registrations.find((r) => r.roll === roll && r.class === targetClass);
 
-				if (rollIndex === -1 || markIndex === -1) {
-					alert(`Columns mismatch in file ${file.name}`);
-					continue;
-				}
-
-				// Skip header
-				for (let i = 1; i < rows.length; i++) {
-					const row = rows[i];
-					const roll = row[rollIndex]?.toString().trim();
-					const mark = row[markIndex];
-
-					if (!roll) continue;
-
-					// Find in registrations
-					const reg = registrations.find((r) => r.roll === roll && r.class === targetClass);
-
-					if (reg) {
-						previewData.push({
-							id: reg.id,
-							roll: roll,
-							name: reg.name,
-							class: targetClass,
-							field: targetField,
-							mark: mark
-						});
-					} else {
-						missingRolls.push({
-							file: file.name,
-							roll: roll,
-							class: targetClass
-						});
-					}
+				if (reg) {
+					previewData.push({
+						id: reg.id,
+						roll: roll,
+						name: reg.name,
+						class: targetClass,
+						field: targetField,
+						mark: mark
+					});
+				} else {
+					missingRolls.push({
+						file: file.name,
+						roll: roll,
+						class: targetClass
+					});
 				}
 			}
 		} catch (error) {
-			console.error('Error parsing files:', error);
-			alert('Error parsing files.');
+			console.error('Error parsing file:', error);
+			alert('Error parsing file.');
 		} finally {
 			parsing = false;
 		}
@@ -146,8 +158,6 @@
 
 		processing = true;
 		try {
-			const batch = writeBatch(db);
-
 			// We might have multiple updates for the same doc if both papers are uploaded
 			// But since we iterate files sequentially and might have duplicates in previewData
 			// Firestore batch limits: 500 ops. We should chunk it.
@@ -215,16 +225,95 @@
 
 			{#if previewData.length === 0 && missingRolls.length === 0}
 				<div class="space-y-4">
-					<p class="text-gray-600 text-sm">
-						File names should be 4_1, 4_2, 5_1, 5_2.....10_1, 10_2
-					</p>
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+						<div>
+							<label for="result-class" class="block text-sm font-medium mb-1">Class</label>
+							<select
+								id="result-class"
+								bind:value={selectedClass}
+								class="w-full p-2 border border-gray-300 rounded-md"
+							>
+								<option value="">Select class</option>
+								{#each classOptions as c}
+									<option value={c}>{c}</option>
+								{/each}
+							</select>
+						</div>
+						<div>
+							<label for="result-exam" class="block text-sm font-medium mb-1">Exam</label>
+							<select
+								id="result-exam"
+								bind:value={selectedExam}
+								class="w-full p-2 border border-gray-300 rounded-md"
+							>
+								<option value="">Select exam</option>
+								{#each examOptions as e}
+									<option value={e.value}>{e.label}</option>
+								{/each}
+							</select>
+						</div>
+					</div>
+
+					<!-- Expected Excel format -->
+					<div class="bg-gray-50 border border-gray-200 rounded-md p-4 text-sm text-gray-700">
+						<h4 class="font-semibold text-gray-800 mb-2">Expected Excel format</h4>
+						<ul class="list-disc pl-5 space-y-1 mb-3">
+							<li>One <strong>.xlsx</strong> file per class and exam; any file name is fine.</li>
+							<li>Only the first sheet is read.</li>
+							<li>
+								<strong>Row 1</strong> must hold the column headers. Every row below it is one student.
+							</li>
+							<li>
+								It needs a <strong>Roll</strong> column (the student's admit card roll) and a
+								<strong>Mark</strong> column (a number). Other columns are ignored.
+							</li>
+							<li>Rolls must belong to the class selected above, or they show up as missing.</li>
+						</ul>
+						<div class="overflow-x-auto">
+							<table class="text-xs border border-gray-300 bg-white">
+								<thead>
+									<tr class="bg-gray-100 text-gray-500">
+										<th class="border border-gray-300 px-2 py-1 w-8"></th>
+										<th class="border border-gray-300 px-3 py-1">A</th>
+										<th class="border border-gray-300 px-3 py-1">B</th>
+										<th class="border border-gray-300 px-3 py-1">C</th>
+									</tr>
+								</thead>
+								<tbody>
+									<tr class="font-semibold">
+										<td class="border border-gray-300 px-2 py-1 text-gray-500 bg-gray-100">1</td>
+										<td class="border border-gray-300 px-3 py-1">Roll</td>
+										<td class="border border-gray-300 px-3 py-1">Name</td>
+										<td class="border border-gray-300 px-3 py-1">Mark</td>
+									</tr>
+									<tr>
+										<td class="border border-gray-300 px-2 py-1 text-gray-500 bg-gray-100">2</td>
+										<td class="border border-gray-300 px-3 py-1">40123</td>
+										<td class="border border-gray-300 px-3 py-1 text-gray-400">(optional)</td>
+										<td class="border border-gray-300 px-3 py-1">78</td>
+									</tr>
+									<tr>
+										<td class="border border-gray-300 px-2 py-1 text-gray-500 bg-gray-100">3</td>
+										<td class="border border-gray-300 px-3 py-1">40124</td>
+										<td class="border border-gray-300 px-3 py-1 text-gray-400">(optional)</td>
+										<td class="border border-gray-300 px-3 py-1">65</td>
+									</tr>
+								</tbody>
+							</table>
+						</div>
+						<p class="mt-2 text-xs text-gray-500">
+							The header names don't have to match exactly: you pick the Roll and Mark columns after
+							choosing the file.
+						</p>
+					</div>
+
 					<div>
 						<label class="block text-sm font-medium mb-1">
-							Select Files
+							Select File
 							<input
 								type="file"
-								multiple
 								accept=".xlsx"
+								bind:this={fileInput}
 								on:change={handleFileChange}
 								class="w-full p-2 border border-gray-300 rounded-md mt-1"
 							/>
@@ -234,8 +323,8 @@
 					{#if headers.length > 0}
 						<div class="grid grid-cols-2 gap-4">
 							<div>
-								<label class="block text-sm font-medium mb-1">Roll Column</label>
-								<select bind:value={selectedRollCol} class="w-full p-2 border rounded">
+								<label for="result-roll-col" class="block text-sm font-medium mb-1">Roll Column</label>
+								<select id="result-roll-col" bind:value={selectedRollCol} class="w-full p-2 border rounded">
 									<option value="">Select</option>
 									{#each headers as header}
 										<option value={header}>{header}</option>
@@ -243,8 +332,8 @@
 								</select>
 							</div>
 							<div>
-								<label class="block text-sm font-medium mb-1">Mark Column</label>
-								<select bind:value={selectedMarkCol} class="w-full p-2 border rounded">
+								<label for="result-mark-col" class="block text-sm font-medium mb-1">Mark Column</label>
+								<select id="result-mark-col" bind:value={selectedMarkCol} class="w-full p-2 border rounded">
 									<option value="">Select</option>
 									{#each headers as header}
 										<option value={header}>{header}</option>
@@ -263,7 +352,7 @@
 						</button>
 						<button
 							on:click={handlePreview}
-							disabled={!selectedRollCol || !selectedMarkCol || parsing}
+							disabled={!canPreview}
 							class="px-4 py-2 bg-primary-800 text-white rounded-md hover:bg-primary-900 transition-colors disabled:bg-gray-400"
 						>
 							{parsing ? 'Parsing...' : 'Preview'}
@@ -276,6 +365,7 @@
 					<div class="flex gap-4">
 						<div class="flex-1 bg-green-50 p-4 rounded border border-green-200">
 							<h4 class="font-bold text-green-800">Ready to Update: {previewData.length}</h4>
+							<p class="text-sm text-green-700">Class {selectedClass} · {examLabel}</p>
 							<p class="text-sm text-green-700">Records matched and marked for update.</p>
 						</div>
 						<div class="flex-1 bg-red-50 p-4 rounded border border-red-200">
