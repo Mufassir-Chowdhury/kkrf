@@ -5,6 +5,7 @@
 	import BreadCrumb from '$lib/components/BreadCrumb.svelte';
 	import UploadResultModal from '$lib/components/UploadResultModal.svelte';
 	import { selectedYear, loadAdminYear, offlineCol, offlineDocRef } from '$lib/yearScope';
+	import { getPublishedResults, publishResults, setResultsVisible } from '$lib/publishedResults';
 
 	let year = null;
 	let allRegistrations = [];
@@ -24,6 +25,11 @@
 	let selectAll = false;
 	let isAssigning = false;
 
+	// Public results page state
+	let published = null; // { count, visible, publishedAt } or null if never published
+	let isPublishing = false;
+	let isTogglingVisibility = false;
+
 	let globalStats = { talentpool: 0, general: 0, special: 0, total: 0 };
 	let classStats = { talentpool: 0, general: 0, special: 0, total: 0 };
 
@@ -38,6 +44,69 @@
 		selectedIds = new Set();
 		selectAll = false;
 		loadData();
+		loadPublishState();
+	}
+
+	async function loadPublishState() {
+		const forYear = year;
+		try {
+			const data = await getPublishedResults(forYear);
+			if (forYear !== year) return;
+			published = data
+				? { count: data.count || 0, visible: !!data.visible, publishedAt: data.publishedAt }
+				: null;
+		} catch (error) {
+			console.error('Error loading published results:', error);
+			published = null;
+		}
+	}
+
+	function formatPublishedAt(ts) {
+		if (!ts?.toDate) return '';
+		return ts.toDate().toLocaleString();
+	}
+
+	async function handlePublish() {
+		const gradedCount = allRegistrations.filter((r) => r.grade && r.roll).length;
+		if (gradedCount === 0) {
+			alert('No graded students to publish. Assign Talentpool / General / Special first.');
+			return;
+		}
+		const replacing = published ? ' This replaces the previously published result.' : '';
+		if (
+			!confirm(
+				`Publish ${gradedCount} graded student(s) for ${year} on the public results page?${replacing}`
+			)
+		) {
+			return;
+		}
+
+		isPublishing = true;
+		try {
+			await publishResults(year, allRegistrations, { visible: true });
+			await loadPublishState();
+			alert('Result published.');
+		} catch (error) {
+			console.error('Error publishing results:', error);
+			alert('Error publishing results.');
+		} finally {
+			isPublishing = false;
+		}
+	}
+
+	async function toggleVisibility() {
+		if (!published) return;
+		const next = !published.visible;
+		isTogglingVisibility = true;
+		try {
+			await setResultsVisible(year, next);
+			published = { ...published, visible: next };
+		} catch (error) {
+			console.error('Error changing result visibility:', error);
+			alert('Error changing result visibility.');
+		} finally {
+			isTogglingVisibility = false;
+		}
 	}
 
 	async function loadData() {
@@ -343,6 +412,65 @@
 		</button>
 	</div>
 
+	<!-- Public results page -->
+	<div
+		class="bg-white p-4 rounded-lg shadow-card border border-primary-100/60 flex flex-col md:flex-row md:items-center justify-between gap-4"
+	>
+		<div class="text-sm">
+			<h3 class="font-bold text-primary-900 text-base">Public Results Page</h3>
+			{#if published}
+				<p class="text-gray-600">
+					Published {published.count} student(s){published.publishedAt
+						? ` on ${formatPublishedAt(published.publishedAt)}`
+						: ''}.
+				</p>
+				<p class={published.visible ? 'text-green-700' : 'text-amber-700'}>
+					{published.visible
+						? 'Visitors see the published result.'
+						: 'Visitors see "ফলাফল শীঘ্রই প্রকাশিত হবে".'}
+				</p>
+			{:else}
+				<p class="text-gray-600">
+					Nothing published for {year || 'this year'} yet. Visitors see "ফলাফল শীঘ্রই প্রকাশিত হবে".
+				</p>
+			{/if}
+		</div>
+		<div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
+			<label
+				class="flex items-center gap-3 select-none {published
+					? 'cursor-pointer'
+					: 'opacity-50 cursor-not-allowed'}"
+				title={published ? '' : 'Publish the result first'}
+			>
+				<span class="text-sm font-medium text-gray-700">Show result</span>
+				<button
+					type="button"
+					role="switch"
+					aria-checked={!!published?.visible}
+					aria-label="Show result on the public results page"
+					disabled={!published || isTogglingVisibility}
+					on:click={toggleVisibility}
+					class="relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed {published?.visible
+						? 'bg-green-600'
+						: 'bg-gray-300'}"
+				>
+					<span
+						class="inline-block h-5 w-5 mt-0.5 rounded-full bg-white shadow transform transition-transform {published?.visible
+							? 'translate-x-5'
+							: 'translate-x-0.5'}"
+					></span>
+				</button>
+			</label>
+			<button
+				on:click={handlePublish}
+				disabled={isPublishing || loading || !year}
+				class="bg-secondary-600 text-white px-4 py-2 rounded-lg hover:bg-secondary-700 transition-colors shadow-sm font-medium disabled:opacity-50"
+			>
+				{isPublishing ? 'Publishing...' : published ? 'Republish Result' : 'Publish Result'}
+			</button>
+		</div>
+	</div>
+
 	<!-- Global Stats -->
 	<div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
 		<div class="bg-white p-4 rounded-lg shadow-sm border-l-4 border-primary-600">
@@ -383,8 +511,11 @@
 			{:else}
 				<!-- Global School Dropdown -->
 				<div class="p-2">
-					<label class="block text-sm font-medium text-gray-700 mb-1">Select Institution</label>
+					<label for="result-school" class="block text-sm font-medium text-gray-700 mb-1"
+						>Select Institution</label
+					>
 					<select
+						id="result-school"
 						bind:value={selectedSchool}
 						on:change={() => filterRegistrations()}
 						class="w-full lg:w-1/2 p-2 border border-gray-300 rounded-md focus:ring-primary-600 focus:border-primary-600"

@@ -47,7 +47,7 @@
               <a href="/" class="nav-link" class:active={$page.url.pathname === '/'}>Home</a>
               <a href="/about" class="nav-link" class:active={$page.url.pathname === '/about'}>About</a>
               <a href="/medhabritti" class="nav-link" class:active={$page.url.pathname.startsWith('/medhabritti')}>মেধাবৃত্তি{scholarshipYear ? ` - ${scholarshipYear}` : ''}</a>
-              <a href="/results" class="nav-link" class:active={$page.url.pathname === '/results'}>ফলাফল ২০২৫</a>
+              <a href="/results" class="nav-link" class:active={$page.url.pathname === '/results'}>ফলাফল</a>
               <a href="/contact" class="nav-link" class:active={$page.url.pathname === '/contact'}>Contact</a>
             </div>
           </div>
@@ -69,7 +69,7 @@
           <a href="/" class="mobile-nav-link" class:active={$page.url.pathname === '/'}>Home</a>
           <a href="/about" class="mobile-nav-link" class:active={$page.url.pathname === '/about'}>About</a>
           <a href="/medhabritti" class="mobile-nav-link" class:active={$page.url.pathname.startsWith('/medhabritti')}>মেধাবৃত্তি{scholarshipYear ? ` - ${scholarshipYear}` : ''}</a>
-          <a href="/results" class="mobile-nav-link" class:active={$page.url.pathname === '/results'}>ফলাফল ২০২৫</a>
+          <a href="/results" class="mobile-nav-link" class:active={$page.url.pathname === '/results'}>ফলাফল</a>
           <a href="/contact" class="mobile-nav-link" class:active={$page.url.pathname === '/contact'}>Contact</a>
         </div>
       </div>
@@ -99,7 +99,7 @@
           <div class="flex flex-col space-y-2 text-sm">
             <a href="/about" class="hover:text-white transition-colors">About</a>
             <a href="/medhabritti-2025" class="hover:text-white transition-colors">মেধাবৃত্তি - ২০২৫</a>
-            <a href="/results" class="hover:text-white transition-colors">ফলাফল ২০২৫</a>
+            <a href="/results" class="hover:text-white transition-colors">ফলাফল</a>
             <a href="/contact" class="hover:text-white transition-colors">Contact</a>
           </div>
         </div>
